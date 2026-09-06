@@ -81,10 +81,13 @@ export function Certificates() {
 }
 
 function GroupHeader({ group }: { group: CertificateGroup }) {
-  const logoClass =
-    group.logoTone === "ink"
-      ? "cert-logo cert-logo--ink"
-      : "cert-logo";
+  const logoClass = [
+    "cert-logo",
+    group.logoTone === "ink" ? "cert-logo--ink" : "",
+    group.logoFit === "width" ? "cert-logo--match-width" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div className="flex items-start gap-3.5">

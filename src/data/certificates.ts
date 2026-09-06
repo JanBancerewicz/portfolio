@@ -9,6 +9,7 @@ import academicPartnersLogo from "../assets/logos/AcademicPartners.png";
 import datacampLogo from "../assets/logos/Datacamp.png";
 import gdanskUniversityLogo from "../assets/logos/GdanskUniversityOfTechnology.png";
 import googleLogo from "../assets/logos/Google.png";
+import microsoftLogo from "../assets/logos/Microsoft.png";
 import nvidiaLogo from "../assets/logos/NVIDIA.png";
 import nvidiaLogoDark from "../assets/logos/NVIDIA-dark.png";
 import researchLogo from "../assets/logos/Research.png";
@@ -46,6 +47,11 @@ export type CertificateGroup = {
    * readable on `paper-sunken`.
    */
   logoTone?: "ink";
+  /**
+   * `"width"` matches the square marks’ width (nearly-square lockups like NVIDIA).
+   * Height-matched landscape marks use the default `.cert-logo` box.
+   */
+  logoFit?: "width";
   items: Certificate[];
 };
 
@@ -112,6 +118,7 @@ export const certificateGroups: CertificateGroup[] = [
     note: "High-performance AI & GPU acceleration",
     logo: nvidiaLogo,
     logoDark: nvidiaLogoDark,
+    logoFit: "width",
     items: [
       {
         title: "Generative AI with Diffusion Models",
@@ -134,15 +141,23 @@ export const certificateGroups: CertificateGroup[] = [
     ],
   },
   {
-    issuer: "DataCamp",
-    note: "Deep learning specialisations",
-    logo: datacampLogo,
+    issuer: "Microsoft",
+    note: "Microsoft certifications",
+    logo: microsoftLogo,
     items: [
       {
         title: "GitHub Foundations",
         year: "2026",
-        credential: "DC_Github_Foundations.pdf",
+        credential:
+          "https://learn.microsoft.com/en-us/users/janbancerewicz/credentials/573d1ec07c3a1d65",
       },
+    ],
+  },
+  {
+    issuer: "DataCamp",
+    note: "Deep learning specialisations",
+    logo: datacampLogo,
+    items: [
       {
         title: "Deep Learning for Images with PyTorch",
         year: "2025",

@@ -963,6 +963,13 @@ html.js [data-split][data-split-ready] {
   margin-top: 0.05rem;
 }
 
+/* Nearly-square lockups: match the square marks’ width, not their height. */
+.cert-logo--match-width {
+  width: 3.25rem;
+  height: auto;
+  max-width: 3.25rem;
+}
+
 [data-theme="dark"] .cert-logo--ink {
   filter: invert(1) brightness(1.08);
 }
