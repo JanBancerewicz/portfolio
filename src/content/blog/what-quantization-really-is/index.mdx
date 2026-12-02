@@ -188,7 +188,7 @@ Two production paths, same goal.
 
 **<Term>PTQ</Term>** (post-training quantization): train normally, convert afterward. Cheap. Aggressive conversion can hurt, especially with activations or coarse scales.
 
-**<Term>QAT</Term>** (quantization-aware training): train while simulating rounding and clipping so weights adapt to the deployment constraint. Google’s Gemma 4 <Term>QAT</Term> checkpoints are built this way to keep quality while cutting memory. ([<Term>QAT</Term> announcement](https://blog.google/innovation-and-ai/technology/developers-tools/quantization-aware-training-gemma-4/))
+**<Term>QAT</Term>** (quantization-aware training): train while simulating rounding and clipping so weights adapt to the deployment constraint. Google’s Gemma 4 <Term>QAT</Term> checkpoints are built this way to keep quality while cutting memory. ([QAT announcement](https://blog.google/innovation-and-ai/technology/developers-tools/quantization-aware-training-gemma-4/))
 
 One naming trap: a <Term>QAT</Term> checkpoint may ship as half-precision weights for further conversion, as a quantized <Term>GGUF</Term> for llama.cpp / LM Studio, or as compressed tensors for vLLM / SGLang. “Unquantized <Term>QAT</Term>” does **not** mean “trained without quantization.” It means half-precision weights from a <Term>QAT</Term> pipeline.
 
