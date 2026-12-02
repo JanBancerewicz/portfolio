@@ -1037,8 +1037,6 @@ html.js .collapsible[data-fade]:not([data-open]) {
   );
 }
 
-/* Section backdrops fade out at their edges so neighbouring sections blend
-   instead of butting up against a hard rectangle of lines. */
 /* ---------------------------------------------------------------------------
    Company plates — Internships & commercial experience
 
@@ -1210,23 +1208,6 @@ html.js .collapsible[data-fade]:not([data-open]) {
    focus at all is keyboard focus and must reveal it. */
 .skip-link:focus {
   transform: translateY(0);
-}
-
-.contour-field {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    #000 18%,
-    #000 82%,
-    transparent
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    #000 18%,
-    #000 82%,
-    transparent
-  );
 }
 
 /* ---------------------------------------------------------------------------

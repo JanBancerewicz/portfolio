@@ -11,36 +11,97 @@ import { prefersReducedMotion } from "../../lib/motion";
  *
  * Three rules keep it a backdrop rather than a distraction:
  *
- * - **It belongs to a section, not the viewport.** The canvas is absolutely
- *   positioned inside its section and scrolls with it. A fixed full-page canvas
- *   slides under moving text, which reads as a glitch rather than as depth.
+ * - **It belongs to a section, not the viewport.** The field is laid out in the
+ *   section's coordinates and scrolls with it. A fixed full-page canvas slides
+ *   under moving text, which reads as a glitch rather than as depth.
  * - **It never reacts to the pointer.** Ambient motion that chases the cursor
  *   pulls attention to itself.
  * - **It is masked and very low contrast.** The field fades out at the section
  *   edges so sections blend, and the lines sit far below text contrast.
  *
- * ## Why this is a shader and not a 2D canvas
+ * ## Why a shader
  *
- * The first version ran marching squares on the CPU: for every isoline, every
- * grid cell allocated four point objects and a closure. Sixteen levels over a
- * hero-sized grid is ~110k allocations per frame, three sections deep — the
- * frame budget went entirely to garbage collection and the page stuttered.
+ * The first version ran marching squares on the CPU and spent its whole frame
+ * budget on garbage collection. A fragment shader computes the surface per
+ * pixel with no allocation, and `fract(f * density)` banded through `fwidth`
+ * gives analytically antialiased isolines of constant screen width.
  *
- * A fragment shader computes the same surface per pixel with no allocation at
- * all, and gets the isolines for free: `fract(f * density)` banded through
- * `fwidth` gives analytically antialiased lines of constant screen width, which
- * the marching-squares version could not do at any price. Cost is seven
- * `exp()` per pixel — nothing, on any GPU made this decade.
+ * ## What it costs, and how that is kept down
  *
- * The loop is stopped entirely while the section is off-screen or the tab is
- * hidden, and `prefers-reduced-motion` gets a single static frame.
+ * Shader arithmetic was never the problem — seven `exp()` per pixel is
+ * nothing. Fill rate and memory were: the canvas used to be as tall as its
+ * section, so a phone re-shaded a 563×4290 buffer sixty times a second for a
+ * band of which it could see a fifth, and a CSS mask then composited the whole
+ * thing again. On older GPUs that height is also past the maximum drawing
+ * buffer size, which silently clamps it.
+ *
+ * - **A window, not the section.** The canvas is 1.5–2 viewports tall and is
+ *   moved within its section as the page scrolls; the shader still evaluates
+ *   the field in whole-section coordinates, so what you see is identical. The
+ *   canvas scrolls with the page on the compositor, so there is no lag while
+ *   scrolling — it is only re-placed (and redrawn in the same frame) when the
+ *   viewport nears its edge.
+ * - **The edge fade is in the shader**, not a CSS `mask-image` over a huge
+ *   layer.
+ * - **30 fps.** The basins drift a fraction of a pixel per frame; sixty
+ *   frames a second bought nothing visible.
+ * - **Nothing runs off-screen.** The loop stops entirely when the section is
+ *   out of view or the tab is hidden, and the WebGL context is only created
+ *   when a section first approaches the viewport.
+ * - **It backs off on weak hardware.** Software renderers and data-saver get a
+ *   single static frame. Otherwise, if the page cannot hold its frame rate
+ *   while the field animates, it drops resolution and rate, and if that is not
+ *   enough it freezes into a static frame. `prefers-reduced-motion` always gets
+ *   a static frame.
  */
 
 const BASINS = 7;
 
-/** Cap the backing-store scale: the lines are analytically antialiased, so
- *  rendering above 1.5x buys nothing and costs fill rate on retina laptops. */
+/** Lines are analytically antialiased; above 1.5x buys nothing but fill. */
 const MAX_DPR = 1.5;
+/**
+ * Upper bound on backing-store pixels per canvas. Sized so a retina laptop
+ * still renders at the full 1.5x; only very large screens dip under it.
+ */
+const PIXEL_BUDGET = 5_000_000;
+/**
+ * Canvas height in viewports; the excess is scroll headroom, split evenly.
+ * Touch flings run far ahead of the main thread, so they get more of it.
+ */
+function windowViewports() {
+  return window.matchMedia?.("(pointer: coarse)").matches ? 2 : 1.5;
+}
+/** Section-relative height of the top and bottom fade (was the CSS mask). */
+const EDGE_FADE = 0.18;
+
+/**
+ * Quality tiers, shared by every field on the page: once the device has shown
+ * it cannot keep up, there is no point letting the next section find out again.
+ */
+type Tier = { dpr: number; fps: number; animate: boolean };
+const TIERS: Tier[] = [
+  { dpr: MAX_DPR, fps: 30, animate: true },
+  { dpr: 1, fps: 20, animate: true },
+  { dpr: 1, fps: 0, animate: false },
+];
+const STATIC_TIER = TIERS.length - 1;
+
+let sharedTier = 0;
+const tierListeners = new Set<() => void>();
+
+function lowerTier(to = sharedTier + 1) {
+  const next = Math.min(Math.max(to, sharedTier), STATIC_TIER);
+  if (next === sharedTier) return;
+  sharedTier = next;
+  tierListeners.forEach((listener) => listener());
+}
+
+function prefersSavedData() {
+  const connection = (navigator as Navigator & {
+    connection?: { saveData?: boolean };
+  }).connection;
+  return Boolean(connection?.saveData);
+}
 
 /**
  * `fwidth` is core in GLSL ES 3.00 but an extension in 1.00 — and a WebGL2
@@ -70,20 +131,28 @@ precision mediump float;
 #endif
 ${es3 ? "out vec4 fragColor;" : "#define fragColor gl_FragColor"}
 
+// Canvas size in device pixels.
 uniform vec2 uResolution;
+// Device pixels → section UV, and where this window starts inside the
+// section (already in UV). Precomputed on the CPU so the shader only ever
+// handles canvas-sized coordinates — at mediump, a raw section-space pixel
+// offset of several thousand would lose whole pixels of precision.
+uniform vec2 uScale;
+uniform float uOffsetY;
+uniform float uAspect;
 uniform float uTime;
 uniform vec3 uInk;
 uniform float uIntensity;
 uniform float uDensity;
+uniform float uFade;
 // amplitude, sigma, driftX, driftY
 uniform vec4 uBasinShape[${BASINS}];
 // freqX, freqY, phaseX, phaseY
 uniform vec4 uBasinMotion[${BASINS}];
 
 void main() {
-  vec2 uv = gl_FragCoord.xy / uResolution;
-  uv.y = 1.0 - uv.y;
-  float aspect = uResolution.x / uResolution.y;
+  vec2 pixel = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
+  vec2 uv = pixel * uScale + vec2(0.0, uOffsetY);
 
   float height = 0.0;
   for (int i = 0; i < ${BASINS}; i++) {
@@ -93,7 +162,7 @@ void main() {
       0.5 + shape.z * sin(motion.x * uTime + motion.z),
       0.5 + shape.w * cos(motion.y * uTime + motion.w)
     );
-    vec2 delta = (uv - centre) * vec2(aspect, 1.0);
+    vec2 delta = (uv - centre) * vec2(uAspect, 1.0);
     height += shape.x * exp(-dot(delta, delta) / (2.0 * shape.y * shape.y));
   }
 
@@ -108,9 +177,13 @@ void main() {
   // alias into a solid patch. Fade them out instead.
   line *= 1.0 - smoothstep(0.45, 1.4, slope);
 
+  // Section-edge fade, so neighbouring sections blend: a linear ramp over the
+  // top and bottom of the section, exactly what the CSS mask used to draw.
+  float edge = clamp(uv.y / uFade, 0.0, 1.0) * clamp((1.0 - uv.y) / uFade, 0.0, 1.0);
+
   // Premultiplied: the colour is scaled by its own alpha here rather than by
   // the compositor. See the context-attribute note in createContext.
-  float alpha = line * uIntensity;
+  float alpha = line * edge * uIntensity;
   fragColor = vec4(uInk * alpha, alpha);
 }
 `;
@@ -162,8 +235,10 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
 function createContext(canvas: HTMLCanvasElement) {
-  const options: WebGLContextAttributes = {
+  const base: WebGLContextAttributes = {
     alpha: true,
     /**
      * Premultiplied — the default, and the path every compositor is actually
@@ -182,16 +257,32 @@ function createContext(canvas: HTMLCanvasElement) {
     powerPreference: "low-power",
   };
 
-  const gl2 = canvas.getContext("webgl2", options);
-  if (gl2) return { gl: gl2 as unknown as WebGLRenderingContext, es3: true };
+  /**
+   * Ask for hardware first. A browser that would fall back to a software
+   * rasteriser refuses that request, and the retry without the flag is then
+   * known to be slow — it still gets drawn, but only once.
+   */
+  const attempt = (caveat: boolean) => {
+    const options = { ...base, failIfMajorPerformanceCaveat: caveat };
+    const gl2 = canvas.getContext("webgl2", options);
+    if (gl2) return { gl: gl2 as unknown as WebGLRenderingContext, es3: true };
 
-  // WebGL1 needs the extension for `fwidth`, and without it the shader cannot
-  // compile — so bail rather than draw noise.
-  const gl1 = canvas.getContext("webgl", options) as WebGLRenderingContext | null;
-  if (gl1 && gl1.getExtension("OES_standard_derivatives")) {
-    return { gl: gl1, es3: false };
+    // WebGL1 needs the extension for `fwidth`, and without it the shader
+    // cannot compile — so bail rather than draw noise.
+    const gl1 = canvas.getContext("webgl", options) as WebGLRenderingContext | null;
+    if (gl1 && gl1.getExtension("OES_standard_derivatives")) {
+      return { gl: gl1, es3: false };
+    }
+    return null;
+  };
+
+  const fast = attempt(true);
+  if (fast) {
+    const renderer = String(fast.gl.getParameter(fast.gl.RENDERER) ?? "");
+    return { ...fast, software: SOFTWARE_RENDERER.test(renderer) };
   }
-  return null;
+  const slow = attempt(false);
+  return slow ? { ...slow, software: true } : null;
 }
 
 type ContourFieldProps = {
@@ -214,14 +305,32 @@ export function ContourField({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /**
    * Phones drop WebGL contexts routinely — backgrounding the tab or memory
-   * pressure is enough. Without this the backdrop went blank for the rest of
-   * the session; bumping the epoch on restore rebuilds the program and
+   * pressure is enough. Bumping the epoch on restore rebuilds the program and
    * buffers on the context the browser hands back.
    */
   const [epoch, setEpoch] = useState(0);
+  /**
+   * The context is created the first time the section comes within a viewport
+   * of the screen, not at mount: four shader compiles on page load are main
+   * thread work spent on sections nobody may scroll to.
+   */
+  const [near, setNear] = useState(false);
 
   useEffect(() => {
-    if (!hostRef.current || !canvasRef.current) return;
+    const host = hostRef.current;
+    if (!host || near) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setNear(true);
+      },
+      { rootMargin: "100% 0px" },
+    );
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [near]);
+
+  useEffect(() => {
+    if (!near || !hostRef.current || !canvasRef.current) return;
 
     // Re-bound as non-null constants: the helpers below are hoisted function
     // declarations, which do not see the narrowing from the guard above.
@@ -230,7 +339,9 @@ export function ContourField({
 
     const created = createContext(canvas);
     if (!created) return;
-    const { gl, es3 } = created;
+    const { gl, es3, software } = created;
+
+    if (software || prefersSavedData()) lowerTier(STATIC_TIER);
 
     const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource(es3));
     const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource(es3));
@@ -257,33 +368,50 @@ export function ContourField({
     gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
 
     // No blending: the triangle covers every pixel and writes the final
-    // premultiplied colour, which the page compositor then blends. Blending
-    // here would fold the buffer's previous frame back in — there is nothing
-    // underneath to blend against inside the canvas itself.
+    // premultiplied colour, which the page compositor then blends.
     gl.disable(gl.BLEND);
 
     const uniform = (name: string) => gl.getUniformLocation(program, name);
     const uResolution = uniform("uResolution");
+    const uScale = uniform("uScale");
+    const uOffsetY = uniform("uOffsetY");
+    const uAspect = uniform("uAspect");
     const uTime = uniform("uTime");
     const uInk = uniform("uInk");
-    const uIntensity = uniform("uIntensity");
-    const uDensity = uniform("uDensity");
 
     const { shape, motion } = makeBasins(seed);
     gl.uniform4fv(uniform("uBasinShape"), shape);
     gl.uniform4fv(uniform("uBasinMotion"), motion);
-    gl.uniform1f(uIntensity, intensity);
+    gl.uniform1f(uniform("uIntensity"), intensity);
     // `levels` counts lines across the surface's usable range, which sits
     // around 2.5 units for this basin mix.
-    gl.uniform1f(uDensity, levels / 2.5);
+    gl.uniform1f(uniform("uDensity"), levels / 2.5);
+    gl.uniform1f(uniform("uFade"), EDGE_FADE);
+
+    const reducedMotion = prefersReducedMotion();
 
     let frame = 0;
     let clock = 0;
-    let last = 0;
+    let lastTick = 0;
+    let lastDraw = 0;
     let onScreen = false;
-    let pageVisible = true;
-    let width = 0;
-    let height = 0;
+    let pageVisible = document.visibilityState === "visible";
+    let disposed = false;
+
+    /** Section size in CSS px, and the canvas window inside it. */
+    let sectionWidth = 0;
+    let sectionHeight = 0;
+    let windowHeight = 0;
+    let windowTop = -1;
+    let dpr = 1;
+
+    // Frame-pacing probe for the adaptive tiers.
+    let probeFrames = 0;
+    let probeTotal = 0;
+    let badWindows = 0;
+    let warmup = 0;
+
+    const animating = () => TIERS[sharedTier].animate && !reducedMotion;
 
     function readInk() {
       const raw = getComputedStyle(document.documentElement)
@@ -300,67 +428,176 @@ export function ContourField({
     }
 
     function draw() {
-      if (!width || !height) return;
+      if (!canvas.width || !canvas.height) return;
       gl.uniform1f(uTime, clock);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    /**
+     * Move the window so the viewport sits in its middle. Returns whether it
+     * moved; the caller redraws in the same frame so the new position and the
+     * new pixels reach the screen together.
+     */
+    function place(force = false) {
+      if (!sectionHeight) return false;
+      const viewportTop = -host.getBoundingClientRect().top;
+      const viewport = window.innerHeight;
+      const slack = Math.max(0, windowHeight - viewport);
+
+      const inside =
+        viewportTop >= windowTop - 1 &&
+        viewportTop + viewport <= windowTop + windowHeight + 1;
+      // Re-centre once the viewport has used a good part of its headroom on
+      // either side — early enough that a fast fling, which the compositor
+      // scrolls ahead of this check, still lands on drawn pixels.
+      const comfortable =
+        viewportTop - windowTop >= slack * 0.3 &&
+        windowTop + windowHeight - (viewportTop + viewport) >= slack * 0.3;
+      if (!force && inside && comfortable) return false;
+
+      // Near the section's own edges the clamp below decides; when the window
+      // is already as close as it can get, `next === windowTop` ends it here.
+
+      const centred = viewportTop - slack / 2;
+      const next = Math.round(
+        Math.min(Math.max(centred, 0), sectionHeight - windowHeight),
+      );
+      if (!force && next === windowTop) return false;
+
+      windowTop = next;
+      canvas.style.transform = `translate3d(0, ${windowTop}px, 0)`;
+      gl.uniform1f(uOffsetY, windowTop / sectionHeight);
+      return true;
     }
 
     function resize() {
       const rect = host.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-      width = Math.round(rect.width * dpr);
-      height = Math.round(rect.height * dpr);
+      sectionWidth = rect.width;
+      sectionHeight = rect.height;
+      windowHeight = Math.min(
+        sectionHeight,
+        Math.ceil(window.innerHeight * windowViewports()),
+      );
 
-      // Only the backing-store assignment is conditional — it reallocates and
-      // clears the drawing buffer. The uniform must be written unconditionally:
-      // a second mount onto an already-correctly-sized canvas (StrictMode does
-      // exactly this) would otherwise leave the new program's resolution at
-      // zero, and every pixel divides by it.
+      const budget = Math.sqrt(PIXEL_BUDGET / (sectionWidth * windowHeight));
+      dpr = Math.min(window.devicePixelRatio || 1, TIERS[sharedTier].dpr, budget);
+
+      const width = Math.round(sectionWidth * dpr);
+      const height = Math.round(windowHeight * dpr);
+
+      canvas.style.height = `${windowHeight}px`;
+      // Reallocating clears the buffer, so only do it when the size changed.
+      // The uniforms are written unconditionally: a second mount onto an
+      // already-sized canvas (StrictMode does exactly this) would otherwise
+      // leave the new program's resolution at zero.
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
       }
       gl.viewport(0, 0, width, height);
       gl.uniform2f(uResolution, width, height);
+      // Device pixels → section UV, using the pixel ratio actually rendered.
+      gl.uniform2f(uScale, 1 / (sectionWidth * dpr), 1 / (sectionHeight * dpr));
+      gl.uniform1f(uAspect, sectionWidth / sectionHeight);
+
+      place(true);
       draw();
     }
 
-    function step(now: number) {
-      frame = requestAnimationFrame(step);
-      if (!onScreen || !pageVisible) {
-        last = now;
+    /** Sample how long page frames take while the field is animating. */
+    function probe(delta: number) {
+      if (warmup > 0) {
+        warmup -= 1;
         return;
       }
-      // Clamped so a backgrounded tab or a stalled frame cannot jump the
-      // surface forward by seconds when it resumes.
-      clock += Math.min(now - last, 50) / 1000;
-      last = now;
-      draw();
+      probeFrames += 1;
+      probeTotal += delta;
+      if (probeFrames < 90) return;
+
+      const average = probeTotal / probeFrames;
+      probeFrames = 0;
+      probeTotal = 0;
+      // Under ~22 fps for two windows in a row: this device is struggling.
+      badWindows = average > 45 ? badWindows + 1 : 0;
+      if (badWindows >= 2) {
+        badWindows = 0;
+        lowerTier();
+      }
     }
+
+    function step(now: number) {
+      frame = 0;
+      if (disposed || !onScreen || !pageVisible) return;
+
+      const delta = now - lastTick;
+      lastTick = now;
+      const moved = place();
+
+      if (animating()) {
+        frame = requestAnimationFrame(step);
+        // Clamped so a stalled frame cannot jump the surface by seconds.
+        clock += Math.min(delta, 50) / 1000;
+        probe(delta);
+        const interval = 1000 / TIERS[sharedTier].fps - 2;
+        if (moved || now - lastDraw >= interval) {
+          lastDraw = now;
+          draw();
+        }
+      } else if (moved) {
+        draw();
+      }
+    }
+
+    function start() {
+      if (frame || !onScreen || !pageVisible) return;
+      lastTick = performance.now();
+      warmup = 20;
+      frame = requestAnimationFrame(step);
+    }
+
+    function stop() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+
+    // Scrolling only matters to a static field when the window must move; an
+    // animating one already checks every frame.
+    const onScroll = () => {
+      if (!animating()) start();
+    };
 
     readInk();
     resize();
     // Only now, with something actually drawn, is the canvas allowed to paint.
-    // See the note on the element itself.
     canvas.style.visibility = "visible";
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         onScreen = entry.isIntersecting;
+        if (onScreen) start();
+        else stop();
       },
-      { rootMargin: "120px" },
+      { rootMargin: "120px 0px" },
     );
     observer.observe(host);
 
-    const sizeObserver = new ResizeObserver(resize);
+    const sizeObserver = new ResizeObserver(() => resize());
     sizeObserver.observe(host);
+    const onWindowResize = () => resize();
+    window.addEventListener("resize", onWindowResize);
+    window.addEventListener("scroll", onScroll, { passive: true });
 
     const onVisibility = () => {
       pageVisible = document.visibilityState === "visible";
+      if (pageVisible) start();
+      else stop();
     };
     document.addEventListener("visibilitychange", onVisibility);
+
+    const onTier = () => resize();
+    tierListeners.add(onTier);
 
     const themeWatcher = new MutationObserver(() => {
       readInk();
@@ -375,26 +612,25 @@ export function ContourField({
     // then re-runs this effect against the same canvas.
     const onContextLost = (event: Event) => {
       event.preventDefault();
-      cancelAnimationFrame(frame);
+      stop();
       // A canvas whose context is gone does not composite as transparent — it
-      // paints its drawing buffer as an opaque white plate, which is the white
-      // block that appeared over the dark theme. Hide it until it can draw.
+      // paints its drawing buffer as an opaque white plate. Hide it until it
+      // can draw again.
       canvas.style.visibility = "hidden";
     };
     const onContextRestored = () => setEpoch((value) => value + 1);
     canvas.addEventListener("webglcontextlost", onContextLost);
     canvas.addEventListener("webglcontextrestored", onContextRestored);
 
-    if (!prefersReducedMotion()) {
-      last = performance.now();
-      frame = requestAnimationFrame(step);
-    }
-
     return () => {
-      cancelAnimationFrame(frame);
+      disposed = true;
+      stop();
       observer.disconnect();
       sizeObserver.disconnect();
+      window.removeEventListener("resize", onWindowResize);
+      window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibility);
+      tierListeners.delete(onTier);
       themeWatcher.disconnect();
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
@@ -406,7 +642,7 @@ export function ContourField({
       // context object forever, so losing it here would leave a dead context
       // for the next mount — which StrictMode guarantees there will be.
     };
-  }, [seed, levels, intensity, epoch]);
+  }, [near, seed, levels, intensity, epoch]);
 
   return (
     <div
@@ -421,7 +657,11 @@ export function ContourField({
         over the dark theme that reads as a white hole in the page. Failing to
         an absent backdrop is the correct degradation; it is decoration.
       */}
-      <canvas ref={canvasRef} className="size-full" style={{ visibility: "hidden" }} />
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-x-0 top-0 block w-full"
+        style={{ visibility: "hidden" }}
+      />
     </div>
   );
 }
