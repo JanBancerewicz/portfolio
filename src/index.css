@@ -106,7 +106,6 @@
   --color-github-ink: var(--github-ink);
 
   --font-sans: "Inter Tight", Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   /* Article / project fenced code — Plex reads cleaner at body sizes than JetBrains. */
   --font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -151,12 +150,34 @@ body {
   text-wrap: balance;
 }
 
+/*
+ * Headline emphasis: a change of voice, not of volume.
+ *
+ * The emphasised phrase drops out of the grotesk into JetBrains Mono Light —
+ * the face the rest of the site already uses for code — and takes the accent
+ * colour. No italic, no extra weight: the contrast comes from the hairline
+ * monospace sitting inside a medium-weight sans.
+ *
+ * Mono is set a touch smaller because its x-height runs taller than Inter
+ * Tight's at the same size. Its space is a full 0.6em cell, which opens a hole
+ * between words at display size; `word-spacing` pulls that back to roughly the
+ * sans's own word gap.
+ *
+ * Colour is `--accent-text` rather than `--accent`: hairline strokes read
+ * lighter than their nominal contrast, so the light theme needs the darker
+ * variant. On dark paper both tokens are the same blue.
+ */
 .display em {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.015em;
-  color: var(--accent);
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-weight: 300;
+  font-size: 0.94em;
+  letter-spacing: -0.06em;
+  word-spacing: -0.3em;
+  /* Mono runs wider than the sans; a phrase split across lines ("looking" /
+     "for") reads as two accents. Keep it whole and let it take the next line. */
+  white-space: nowrap;
+  color: var(--accent-text);
 }
 
 .label {
@@ -395,10 +416,9 @@ body {
   margin: 0 0 1.15rem;
   padding-left: 1.15rem;
   border-left: 2px solid var(--accent);
-  font-family: var(--font-serif);
-  font-style: italic;
   font-size: 1.3rem;
   line-height: 1.4;
+  letter-spacing: -0.015em;
   color: var(--ink);
   max-width: none;
 }

@@ -22,10 +22,15 @@ export function Contact({ index = "07" }: { index?: string }) {
         </div>
 
         <div className="mt-12 grid gap-14 md:mt-16 md:grid-cols-12 md:gap-10">
-          <div className="md:col-span-7">
+          <div className="@container md:col-span-7">
+            {/*
+              Sized to its column, not the viewport: the headline's longest
+              authored line ("you are looking for", ~8.4em with the mono
+              emphasis) must fit, or the phrase drops to a line of its own.
+            */}
             <SplitLines
               as="h2"
-              className="display text-[clamp(2.5rem,7vw,5.5rem)]"
+              className="display text-[clamp(2.25rem,11.6cqi,5.5rem)]"
               step={80}
             >
               If this matches what
