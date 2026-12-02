@@ -168,4 +168,7 @@ covers-preview.png
 scripts/generate-favicon-png.mjs
 prompts/*
 rag/
-BLOG/
+# Root-level drafts folder only. Unanchored, `BLOG/` also matched
+# `src/content/blog/` on case-insensitive filesystems (macOS default), so new
+# posts were silently left out of `git add`.
+/BLOG/
