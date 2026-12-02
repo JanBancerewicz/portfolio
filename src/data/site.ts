@@ -55,3 +55,15 @@ export const stats = [
   { value: 8, suffix: "+", label: "Certifications earned" },
   { value: 1, suffix: "+", label: "Years of commercial xp" },
 ] as const;
+
+/**
+ * Presentation switches — flip these instead of editing components.
+ */
+export const display = {
+  /**
+   * Fold long hackathon descriptions and secondary experience points behind a
+   * "Show more" control. Off: everything is shown in full. Any single
+   * `<Collapsible>` can still opt in on its own with `enabled`.
+   */
+  collapseLongDetails: false,
+} as const;

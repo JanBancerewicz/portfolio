@@ -29,21 +29,19 @@ export function Certificates() {
   return (
     <section
       id="certifications"
-      className="relative isolate mt-24 scroll-mt-24 pb-20 pt-24 md:mt-32 md:pb-28 md:pt-32"
+      className="chapter-band relative isolate scroll-mt-24 py-24 md:py-32"
     >
-      <div aria-hidden="true" className="absolute inset-0 -z-20 bg-paper-sunken" />
       <ContourField seed={17} levels={13} intensity={0.035} />
       <Container>
-        <div className="border-t-2 border-ink pt-4 md:grid md:grid-cols-12 md:gap-10">
+        <div className="border-t-2 border-ink pt-5 md:grid md:grid-cols-12 md:gap-10 md:pt-7">
           <Reveal className="md:col-span-4">
             <div className="md:sticky md:top-28">
-              <h2 className="section-eyebrow">
-                <span className="section-eyebrow-index">04</span>
-                <span className="mx-2 text-rule-strong">/</span>
+              <h2 className="chapter-title chapter-title--compact">
+                <span className="chapter-index">04</span>
                 Certifications &amp; courses
               </h2>
 
-              <p className="mt-6 max-w-sm text-[1.375rem] leading-snug tracking-[-0.02em] text-ink">
+              <p className="chapter-lede mt-5 max-w-sm md:text-[1.1875rem]">
                 Academic foundation, published research, and specialized coursework targeting deep learning, LLMs and software engineering.
               </p>
 

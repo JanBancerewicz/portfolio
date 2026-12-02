@@ -11,7 +11,7 @@ export function Writing() {
   if (!posts.length) return null;
 
   return (
-    <section id="writing" className="scroll-mt-24 pt-28 md:pt-40">
+    <section id="writing" className="scroll-mt-24 py-24 md:py-32">
       <Container>
         <SectionHeader
           index="05"

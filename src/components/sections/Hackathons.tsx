@@ -1,6 +1,7 @@
 import { hackathons } from "../../data/hackathons";
 import { Reveal } from "../motion/Reveal";
 import { ContourField } from "../ui/ContourField";
+import { Collapsible } from "../ui/Collapsible";
 import { Container } from "../ui/Container";
 import { SectionHeader } from "../ui/SectionHeader";
 
@@ -11,10 +12,8 @@ export function Hackathons() {
   return (
     <section
       id="hackathons"
-      className="relative isolate mt-24 scroll-mt-24 pb-20 pt-24 md:mt-32 md:pb-28 md:pt-32"
+      className="chapter-band relative isolate scroll-mt-24 py-24 md:py-32"
     >
-      {/* Edge-to-edge tonal band: this section reads as its own chapter. */}
-      <div aria-hidden="true" className="absolute inset-0 -z-20 bg-paper-sunken" />
       <ContourField seed={11} levels={14} intensity={0.04} />
       <Container>
         <SectionHeader
@@ -67,19 +66,22 @@ export function Hackathons() {
                   )}
                 </h3>
                 <p className="label mt-1.5">{entry.organiser}</p>
-                <p className="mt-3 max-w-xl text-[1rem] leading-relaxed text-ink-muted">
-                  {entry.what}
-                </p>
-                <ul className="mt-4 flex flex-wrap gap-2">
-                  {entry.tags.map((tag) => (
-                    <li
-                      key={tag}
-                      className="label rounded-full border border-rule px-2.5 py-1"
-                    >
-                      {tag}
-                    </li>
-                  ))}
-                </ul>
+                {/* With folding on (`display.collapseLongDetails`): two lines
+                    of the story up front, the rest and the tags on request. */}
+                <Collapsible
+                  peek={2}
+                  fade
+                  className="mt-3 max-w-xl text-[1rem] leading-relaxed"
+                >
+                  <p className="text-ink-muted">{entry.what}</p>
+                  <ul className="mt-4 flex flex-wrap gap-2 pb-1">
+                    {entry.tags.map((tag) => (
+                      <li key={tag} className="chip">
+                        {tag}
+                      </li>
+                    ))}
+                  </ul>
+                </Collapsible>
               </div>
 
               <div className="md:col-span-4 md:pt-1 md:text-right">

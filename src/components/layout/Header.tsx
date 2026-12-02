@@ -8,10 +8,75 @@ import { MailLink } from "../ui/MailLink";
 import { ThemeToggle } from "../ui/ThemeToggle";
 import { ScrollProgress } from "./ScrollProgress";
 
+/**
+ * Homepage chapters in page order, and the nav entry each one belongs to.
+ * `null` means the chapter has no entry of its own (nothing is highlighted
+ * rather than the previous one lingering).
+ */
+const CHAPTERS: ReadonlyArray<readonly [id: string, href: string | null]> = [
+  ["work", "/projects"],
+  ["hackathons", "/#hackathons"],
+  ["experience", "/#experience"],
+  ["certifications", "/#certifications"],
+  ["writing", "/blog"],
+  ["stack", null],
+  ["contact", "/#contact"],
+];
+
+/**
+ * Which nav entry describes where the visitor is: the route on subpages, the
+ * chapter under the upper third of the viewport on the homepage.
+ */
+function useActiveHref() {
+  const { pathname } = useLocation();
+  const route = pathname.replace(/\/+$/, "") || "/";
+  const [chapter, setChapter] = useState<string | null>("/");
+
+  useEffect(() => {
+    if (route !== "/") return;
+
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = window.innerHeight * 0.35;
+      let next: string | null = "/";
+      for (const [id, href] of CHAPTERS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= line) next = href;
+      }
+      // The last chapter is short enough that its top may never reach the
+      // line; the end of the page is unambiguous.
+      const end =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 4;
+      if (end) next = CHAPTERS[CHAPTERS.length - 1][1];
+      setChapter(next);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [route]);
+
+  if (route === "/") return chapter;
+  if (route === "/projects" || route.startsWith("/projects/")) return "/projects";
+  if (route === "/blog" || route.startsWith("/blog/")) return "/blog";
+  return null;
+}
+
 export function Header() {
   const [condensed, setCondensed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
+  const activeHref = useActiveHref();
 
   useEffect(() => {
     // Hysteresis around the condense threshold. A single knife-edge at 24px
@@ -93,7 +158,12 @@ export function Header() {
 
               <nav className="hidden items-center gap-5 lg:flex xl:gap-7">
                 {navigation.map((item) => (
-                  <NavLink key={item.href} to={item.href} label={item.label} />
+                  <NavLink
+                    key={item.href}
+                    to={item.href}
+                    label={item.label}
+                    active={item.href === activeHref}
+                  />
                 ))}
               </nav>
 
@@ -122,16 +192,27 @@ export function Header() {
         </div>
       </header>
 
-      {menuOpen ? <MobileMenu onClose={() => setMenuOpen(false)} /> : null}
+      {menuOpen ? (
+        <MobileMenu activeHref={activeHref} onClose={() => setMenuOpen(false)} />
+      ) : null}
     </>
   );
 }
 
-function NavLink({ to, label }: { to: string; label: string }) {
+function NavLink({
+  to,
+  label,
+  active,
+}: {
+  to: string;
+  label: string;
+  active: boolean;
+}) {
   return (
     <Link
       to={to}
-      className="group text-[1rem] text-ink-muted transition-colors duration-200 hover:text-ink"
+      aria-current={active ? (to.includes("#") ? "location" : "page") : undefined}
+      className="nav-link group text-[1rem] text-ink-muted transition-colors duration-200 hover:text-ink"
     >
       <span className="link-wipe">{label}</span>
     </Link>
@@ -157,7 +238,13 @@ function MenuGlyph({ open }: { open: boolean }) {
   );
 }
 
-function MobileMenu({ onClose }: { onClose: () => void }) {
+function MobileMenu({
+  activeHref,
+  onClose,
+}: {
+  activeHref: string | null;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -189,9 +276,10 @@ function MobileMenu({ onClose }: { onClose: () => void }) {
               to={item.href}
               onClick={onClose}
               data-menu-item
-              className="flex items-baseline gap-4 border-b border-rule py-5 text-3xl font-medium tracking-[-0.04em]"
+              aria-current={item.href === activeHref ? "true" : undefined}
+              className="group flex items-baseline gap-4 border-b border-rule py-5 text-3xl font-medium tracking-[-0.04em]"
             >
-              <span className="label w-8 shrink-0">
+              <span className="label w-8 shrink-0 group-aria-[current]:text-accent-text">
                 {String(index + 1).padStart(2, "0")}
               </span>
               {item.label}

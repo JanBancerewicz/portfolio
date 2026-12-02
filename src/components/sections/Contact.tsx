@@ -11,12 +11,13 @@ import { Terminal } from "../ui/Terminal";
  */
 export function Contact({ index = "07" }: { index?: string }) {
   return (
-    <section id="contact" className="scroll-mt-24 pt-28 md:pt-40">
+    <section id="contact" className="scroll-mt-24 pt-24 md:pt-32">
       <Container>
-        <div className="border-t-2 border-ink pt-4">
-          <h2 className="section-eyebrow">
-            <span className="section-eyebrow-index">{index}</span>
-            <span className="mx-2 text-rule-strong">/</span>
+        {/* The finale already opens on a display headline, so the chapter
+            name stays small here rather than stacking two giant lines. */}
+        <div className="border-t-2 border-ink pt-5 md:pt-7">
+          <h2 className="text-[1.375rem] font-medium tracking-[-0.03em] md:text-[1.625rem]">
+            <span className="chapter-index">{index}</span>
             Contact
           </h2>
         </div>

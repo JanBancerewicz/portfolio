@@ -13,7 +13,7 @@ export function Work() {
   if (!lead) return null;
 
   return (
-    <section id="work" className="scroll-mt-24 pt-24 md:pt-24">
+    <section id="work" className="scroll-mt-24 py-24 md:py-32">
       <Container>
         <SectionHeader
           index="01"
@@ -149,10 +149,7 @@ export function TagRow({
   return (
     <ul className={`flex flex-wrap gap-x-2 gap-y-2 ${className}`}>
       {tags.map((tag) => (
-        <li
-          key={tag}
-          className="label rounded-full border border-rule px-2.5 py-1 text-ink-muted"
-        >
+        <li key={tag} className="chip">
           {tag}
         </li>
       ))}

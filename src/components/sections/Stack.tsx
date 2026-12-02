@@ -18,7 +18,10 @@ export function Stack() {
   const total = techGroups.reduce((count, group) => count + group.items.length, 0);
 
   return (
-    <section id="stack" className="relative isolate scroll-mt-24 pt-28 md:pt-40">
+    <section
+      id="stack"
+      className="chapter-band relative isolate scroll-mt-24 py-24 md:py-32"
+    >
       <ContourField seed={23} levels={14} intensity={0.03} />
       <Container>
         <SectionHeader

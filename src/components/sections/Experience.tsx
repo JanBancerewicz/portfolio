@@ -6,6 +6,7 @@ import {
   type Experience as Entry,
 } from "../../data/experience";
 import { Reveal } from "../motion/Reveal";
+import { Collapsible } from "../ui/Collapsible";
 import { Container } from "../ui/Container";
 import { SectionHeader } from "../ui/SectionHeader";
 import { TagRow } from "./Work";
@@ -22,7 +23,7 @@ export function Experience() {
   if (!experience.length) return null;
 
   return (
-    <section id="experience" className="scroll-mt-24 pt-28 md:pt-40">
+    <section id="experience" className="scroll-mt-24 py-24 md:py-32">
       <Container>
         <SectionHeader
           index="03"
@@ -55,6 +56,7 @@ export function Experience() {
 
 function Role({ entry, current }: { entry: Entry; current: boolean }) {
   const months = monthsOf(entry);
+  const [lead, ...rest] = entry.points;
 
   return (
     <li className="relative pb-14 last:pb-0 md:pb-20">
@@ -100,24 +102,40 @@ function Role({ entry, current }: { entry: Entry; current: boolean }) {
             {entry.role}
           </h3>
 
+          {/* The first point carries the role; with folding on
+              (`display.collapseLongDetails`), the rest and the stack open on
+              request. */}
           <ul className="mt-4 space-y-2.5">
-            {entry.points.map((point) => (
-              <li
-                key={point}
-                className="relative pl-5 text-[1rem] leading-relaxed text-ink-muted"
-              >
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 top-[0.7em] size-1 rounded-full bg-rule-strong"
-                />
-                {point}
-              </li>
-            ))}
+            {lead ? <Point text={lead} /> : null}
           </ul>
 
-          <TagRow tags={entry.stack} className="mt-5" />
+          <Collapsible
+            peek={0}
+            moreLabel={rest.length ? `Show ${rest.length} more` : "Show stack"}
+          >
+            {rest.length ? (
+              <ul className="mt-2.5 space-y-2.5">
+                {rest.map((point) => (
+                  <Point key={point} text={point} />
+                ))}
+              </ul>
+            ) : null}
+            <TagRow tags={entry.stack} className="mt-5 pb-1" />
+          </Collapsible>
         </div>
       </Reveal>
+    </li>
+  );
+}
+
+function Point({ text }: { text: string }) {
+  return (
+    <li className="relative pl-5 text-[1rem] leading-relaxed text-ink-muted">
+      <span
+        aria-hidden="true"
+        className="absolute left-0 top-[0.7em] size-1 rounded-full bg-rule-strong"
+      />
+      {text}
     </li>
   );
 }
