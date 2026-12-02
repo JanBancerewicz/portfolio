@@ -18,6 +18,11 @@ type CoverRevealProps = {
   from?: "bottom" | "left";
 };
 
+/** Roughly how far, in px, a cover's width grows on hover. */
+const HOVER_GROWTH_PX = 9;
+/** Ceiling for small thumbnails, where 9px would be a large ratio. */
+const HOVER_MAX_SCALE = 1.025;
+
 /**
  * Image that wipes into view with `clip-path`, while the image itself settles
  * back from a slight over-scale — so the frame and its contents move at
@@ -101,6 +106,27 @@ export function CoverReveal({
     };
   }, [delay, duration, from]);
 
+  /**
+   * Hover zoom by distance, not by ratio. A fixed `scale(1.035)` grows a
+   * 300px thumbnail by 10px but the 1300px lead cover by 45px — which on the
+   * big one reads as the whole page lurching. Sizing the scale so every cover
+   * grows by about the same few pixels keeps the cue equally quiet everywhere.
+   */
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const update = () => {
+      const width = frame.clientWidth;
+      if (!width) return;
+      const scale = Math.min(1 + HOVER_GROWTH_PX / width, HOVER_MAX_SCALE);
+      frame.style.setProperty("--cover-hover-scale", scale.toFixed(4));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div
       ref={frameRef}
@@ -109,7 +135,7 @@ export function CoverReveal({
     >
       {/* Hover scale lives on the wrapper so it never fights the inline
           transform Anime.js writes onto the image itself. */}
-      <div className="size-full transition-transform duration-[600ms] ease-out group-hover:scale-[1.035]">
+      <div className="size-full transition-transform duration-[700ms] ease-out group-hover:scale-(--cover-hover-scale)">
         <img
           ref={imageRef}
           src={src}
